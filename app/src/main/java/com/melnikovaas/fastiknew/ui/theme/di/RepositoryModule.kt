@@ -1,6 +1,8 @@
 package com.melnikovaas.fastiknew.ui.theme.di
 
+import com.melnikovaas.fastiknew.data.repository.IpRepositoryImpl
 import com.melnikovaas.fastiknew.data.repository.SettingsRepositoryImpl
+import com.melnikovaas.fastiknew.ui.theme.domain.repository.IpRepository
 import com.melnikovaas.fastiknew.domain.repository.SettingsRepository
 import dagger.Binds
 import dagger.Module
@@ -22,4 +24,11 @@ abstract class RepositoryModule {
     abstract fun bindSettingsRepository(
         impl: SettingsRepositoryImpl
     ): SettingsRepository
+
+    // Когда кто-то просит IpRepository, Hilt выдаёт IpRepositoryImpl
+    @Binds
+    @Singleton
+    abstract fun bindIpRepository(
+        impl: IpRepositoryImpl
+    ): IpRepository
 }

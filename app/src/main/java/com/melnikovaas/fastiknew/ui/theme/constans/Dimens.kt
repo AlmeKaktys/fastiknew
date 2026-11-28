@@ -32,7 +32,6 @@ object Dimens {
     val enter_button_radius = from_design(40)
 
     // --- Карточка IP ---
-    val ip_card_width = from_design(676)
     val ip_card_height = from_design(243)
     val ip_card_radius = from_design(26)
     val ip_icon_width = from_design(178)
@@ -45,4 +44,23 @@ object Dimens {
     val spacing_l = 24.dp
     val spacing_xl = 32.dp
     val screen_padding = 20.dp
+
+    // --- Блок "карточка IP + пинг" ---
+    // Важно: этот блок стоит в самом конце объекта. Размеры считаются через другие
+    // значения (bottom_bar_width, spacing_s), а Kotlin создаёт свойства по порядку.
+    // Если поставить блок выше, эти значения ещё будут нулевыми и получится ноль.
+
+    // Зазор между карточкой IP и плашкой пинга
+    val ip_ping_gap = spacing_s
+
+    // Карточке IP отдаём 56% ширины, остальное достанется пингу.
+    // Умножение Dp на число даёт новый Dp
+    val ip_card_width = (bottom_bar_width - ip_ping_gap) * 0.56f
+
+    // Ширина пинга: всё, что осталось от ширины меню после карточки и зазора.
+    // В сумме карточка + зазор + пинг всегда равны ширине нижнего меню
+    val ping_badge_width = bottom_bar_width - ip_ping_gap - ip_card_width
+
+    // Размер маленьких иконок-действий (стрелка, обновление пинга)
+    val action_icon_size = 20.dp
 }
