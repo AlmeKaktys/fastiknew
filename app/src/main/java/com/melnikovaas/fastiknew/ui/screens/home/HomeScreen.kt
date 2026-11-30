@@ -28,13 +28,22 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
-    // Следим за состоянием: при каждом изменении экран перерисуется
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Функция "запросить разрешения и подключиться". Когда все разрешения получены,
+    // вызывается viewModel.onConnectClick (включение VPN)
+    val requestConnect = rememberVpnPermissionRequest(onReady = viewModel::onConnectClick)
 
     HomeContent(
         state = state,
-        // :: - ссылка на функцию, короткая запись вместо { viewModel.onConnectClick() }
-        onConnectClick = viewModel::onConnectClick,
+        onConnectClick = {
+            if (state.connectionState == ConnectionState.DISCONNECTED) {
+                // Включение: сначала разрешения. Отключению разрешения не нужны
+                requestConnect()
+            } else {
+                viewModel.onConnectClick()
+            }
+        },
         onIpCardClick = viewModel::onIpCardClick,
         onPingRefreshClick = viewModel::onPingRefreshClick,
         modifier = modifier
