@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -8,6 +9,13 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Читаем local.properties: там лежат секреты, которые нельзя отправлять в Git.
+// Блок стоит после plugins { }: до него в Gradle разрешены только import и служебные блоки.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    // Файла может не быть (например, на чужом компьютере), поэтому проверяем
+    if (file.exists()) file.inputStream().use { load(it) }
+}
 
 android {
     namespace = "com.melnikovaas.fastiknew"
@@ -23,6 +31,13 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Тестовая vless-ссылка попадает в BuildConfig как строковая константа.
+        // Кавычки и слэши экранируем, иначе сломаем сгенерированный код.
+        val testLink = localProperties.getProperty("VLESS_TEST_LINK", "")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "VLESS_TEST_LINK", "\"$testLink\"")
     }
 
     buildTypes {
@@ -43,6 +58,9 @@ android {
     // Включаем Jetpack Compose в проекте
     buildFeatures {
         compose = true
+
+        // Без этой строки класс BuildConfig не создаётся
+        buildConfig = true
     }
 }
 
@@ -83,4 +101,10 @@ dependencies {
 
     // Системная заставка: держит экран, пока не загрузится тема (убирает мигание)
     implementation(libs.androidx.core.splashscreen)
+
+    // Ядро Xray, собранное под Android (лежит в app/libs)
+    implementation(files("libs/libv2ray.aar"))
+
+    // Настоящая библиотека JSON для юнит-тестов: версия из Android в JVM-тестах недоступна
+    testImplementation("org.json:json:20240303")
 }
