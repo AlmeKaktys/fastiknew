@@ -17,6 +17,8 @@ import com.melnikovaas.fastiknew.ui.theme.constans.Dimens
 import com.melnikovaas.fastiknew.ui.theme.models.ConnectionState
 import com.melnikovaas.fastiknew.ui.screens.home.components.ConnectionStatusText
 import com.melnikovaas.fastiknew.ui.screens.home.components.IpInfoRow
+import com.melnikovaas.fastiknew.ui.screens.home.components.SessionTimer
+import com.melnikovaas.fastiknew.ui.screens.home.components.StatusDetails
 import com.melnikovaas.fastiknew.ui.screens.home.components.VpnConnectButton
 
 // Главный экран, версия "с памятью": получает ViewModel и подписывается на её состояние.
@@ -79,7 +81,26 @@ private fun HomeContent(
             Spacer(modifier = Modifier.height(Dimens.spacing_l))
 
             ConnectionStatusText(connectionState = state.connectionState)
+
+            // Общее место под статусом: ошибка или статистика сессии
+            StatusDetails(
+                error = state.error,
+                session = state.session,
+                isConnected = state.connectionState == ConnectionState.CONNECTED
+            )
         }
+
+        // Таймер сессии: крупный, по центру, прямо над блоками IP и пинга
+        SessionTimer(
+            elapsedSeconds = if (state.connectionState == ConnectionState.CONNECTED) {
+                state.session.elapsedSeconds
+            } else {
+                null
+            },
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(bottom = Dimens.spacing_l)
+        )
 
         // Нижняя часть: блок IP и пинг.
         // align(CenterHorizontally) ставит его по центру, как и нижнее меню,

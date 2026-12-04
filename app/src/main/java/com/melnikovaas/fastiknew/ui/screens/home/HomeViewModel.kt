@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.melnikovaas.fastiknew.ui.theme.domain.repository.IpRepository
 import com.melnikovaas.fastiknew.ui.theme.models.ConnectionState
+import com.melnikovaas.fastiknew.ui.theme.models.VpnError
 import com.melnikovaas.fastiknew.vpn.VpnController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -14,37 +15,50 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import kotlin.random.Random
 
 // ViewModel главного экрана.
-// Теперь подключение НАСТОЯЩЕЕ: мы просим VpnController включить сервис
-// и следим за его состоянием. А вот пинг пока ИМИТАЦИЯ.
+// Подключение, пинг и адрес сервера теперь НАСТОЯЩИЕ. Раньше пинг был случайным числом.
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val ipRepository: IpRepository,
-    // Пульт управления VPN. Hilt подставляет его сам
+    // Пульт управления VPN. Hilt подставит общий объект
     private val vpnController: VpnController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    // Ссылки на запущенные дела, чтобы старое дело можно было отменить при запуске нового
     private var ipJob: Job? = null
     private var pingJob: Job? = null
+    private var errorJob: Job? = null
 
     init {
         refreshIp()
 
-        // Подписываемся на табло состояния VPN. collect работает всё время жизни ViewModel:
-        // при любом изменении вызывается onVpnStateChanged
+        // Следим за состоянием VPN
         viewModelScope.launch {
             vpnController.state.collect { newState -> onVpnStateChanged(newState) }
+        }
+
+        // Следим за ошибками. Когда на табло появилась ошибка, показываем её
+        viewModelScope.launch {
+            vpnController.error.collect { error ->
+                if (error != null) showError(error)
+            }
+        }
+
+        // Следим за статистикой сессии. Данные собирает сервис, мы только показываем
+        viewModelScope.launch {
+            vpnController.sessionStats.collect { stats ->
+                _uiState.update { it.copy(session = stats) }
+            }
         }
     }
 
     // Нажали на большую кнопку (разрешения к этому моменту уже получены экраном)
     fun onConnectClick() {
-        // Без входа подключаться нельзя. Защита стоит и здесь, а не только в экране
+        // Если вход не выполнен, подключение запрещено. Защита есть и на экране, но и здесь
         if (!_uiState.value.isAuthorized) return
 
         when (_uiState.value.connectionState) {
@@ -55,12 +69,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    // Нажали на карточку IP: показываем или прячем пинг
+    // Нажали на карточку IP: показываем или скрываем пинг
     fun onIpCardClick() {
         _uiState.update { it.copy(isPingVisible = !it.isPingVisible) }
     }
 
-    // Нажали на значок обновления пинга
+    // Нажали на обновление пинга
     fun onPingRefreshClick() {
         val state = _uiState.value
         if (state.connectionState == ConnectionState.CONNECTED && !state.isPingLoading) {
@@ -89,34 +103,60 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    // Узнаём внешний IP из интернета
+    // Определяем, какой адрес показать на карточке.
+    // VPN включён: показываем адрес сервера. Своё приложение мы исключили из туннеля,
+    // поэтому запрос "какой у меня IP" из приложения показал бы адрес телефона, а не сервера.
+    // VPN выключен: спрашиваем настоящий IP телефона в интернете.
     private fun refreshIp() {
         ipJob?.cancel()
-        _uiState.update { it.copy(isIpLoading = true) }
 
+        val serverAddress = vpnController.serverAddress.value
+        if (_uiState.value.connectionState == ConnectionState.CONNECTED && serverAddress != null) {
+            _uiState.update { it.copy(ipAddress = serverAddress, isIpLoading = false) }
+            return
+        }
+
+        _uiState.update { it.copy(isIpLoading = true) }
         ipJob = viewModelScope.launch {
             val ip = ipRepository.getPublicIp()
             _uiState.update { it.copy(ipAddress = ip, isIpLoading = false) }
         }
     }
 
-    // ИМИТАЦИЯ измерения пинга: пауза случайной длины и случайное число.
-    // Настоящее измерение появится на этапе D.
+    // НАСТОЯЩИЙ замер пинга через ядро.
     private fun measurePing() {
         pingJob?.cancel()
         _uiState.update { it.copy(isPingLoading = true) }
 
         pingJob = viewModelScope.launch {
-            delay(Random.nextLong(PING_MIN_DELAY_MS, PING_MAX_DELAY_MS))
-            val ping = Random.nextInt(PING_MIN_MS, PING_MAX_MS + 1)
-            _uiState.update { it.copy(pingMs = ping, isPingLoading = false) }
+            // Result хранит либо число, либо ошибку. Обрабатываем оба случая
+            vpnController.measurePing()
+                .onSuccess { ms ->
+                    _uiState.update { it.copy(pingMs = ms, isPingLoading = false) }
+                }
+                .onFailure {
+                    // Замер не удался: значит, сервер не отвечает
+                    _uiState.update { it.copy(pingMs = null, isPingLoading = false) }
+                    showError(VpnError.SERVER_UNREACHABLE)
+                }
+        }
+    }
+
+    // Показывает ошибку на экране и через несколько секунд убирает её
+    private fun showError(error: VpnError) {
+        errorJob?.cancel()
+        _uiState.update { it.copy(error = error) }
+
+        errorJob = viewModelScope.launch {
+            delay(ERROR_SHOW_MS)
+            _uiState.update { it.copy(error = null) }
+            // Стираем ошибку и на общем табло, чтобы она не показалась снова
+            vpnController.clearError()
         }
     }
 
     private companion object {
-        const val PING_MIN_MS = 30
-        const val PING_MAX_MS = 150
-        const val PING_MIN_DELAY_MS = 400L
-        const val PING_MAX_DELAY_MS = 1200L
+        // Сколько секунд сообщение об ошибке висит на экране
+        const val ERROR_SHOW_MS = 6_000L
     }
 }
